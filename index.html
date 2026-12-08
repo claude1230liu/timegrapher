@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0d1820">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="測錶機">
+<title>精密測錶機</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 精密儀器，安靜、自信，像錶匠桌上的測錶機
+   IDEA: 一台儀器：上方是日差錶盤，下方是走時軌跡與聲紋
+   PICTURE: SVG 指針錶盤（−60 到 +60 秒/日），指針即時擺動
+   COLOUR and TYPE: 夜藍鋼底、骨白字、紅銅指針；日間為暖紙色；Barlow Condensed 數字
+   LAYOUT: 單欄卡片，手機優先：模式→錶盤→按鈕→軌跡→聲紋→設定→姿勢記錄→說明 */
+:root{--bg:#f1ede5;--bg2:#e8e2d6;--card:#fbf9f5;--ink:#14212a;--mute:#5d6a72;--line:#dcd5c8;--acc:#b8532f;--acc-soft:rgba(184,83,47,.16);--dot2:#2b4252}
+@media (prefers-color-scheme:dark){:root{--bg:#0b151d;--bg2:#0f1d28;--card:#13222e;--ink:#ede7dc;--mute:#91a1ab;--line:#22384a;--acc:#e8926c;--acc-soft:rgba(232,146,108,.2);--dot2:#c9d5dc}}
+:root[data-theme=light]{--bg:#f1ede5;--bg2:#e8e2d6;--card:#fbf9f5;--ink:#14212a;--mute:#5d6a72;--line:#dcd5c8;--acc:#b8532f;--acc-soft:rgba(184,83,47,.16);--dot2:#2b4252}
+:root[data-theme=dark]{--bg:#0b151d;--bg2:#0f1d28;--card:#13222e;--ink:#ede7dc;--mute:#91a1ab;--line:#22384a;--acc:#e8926c;--acc-soft:rgba(232,146,108,.2);--dot2:#c9d5dc}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:linear-gradient(180deg,var(--bg2),var(--bg) 420px);color:var(--ink);font:16px/1.55 system-ui,-apple-system,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;overflow-x:clip;min-height:100vh}
+.wrap{max-width:560px;margin:0 auto;padding:18px max(4vw,14px) 56px}
+.num{font-family:"Barlow Condensed","PingFang TC",sans-serif;font-variant-numeric:tabular-nums}
+.card{background:var(--card);border:1px solid var(--line);border-radius:22px;padding:16px;margin-top:14px;box-shadow:0 1px 0 rgba(255,255,255,.04) inset,0 10px 30px -18px rgba(0,0,0,.35)}
+.card h2{font-size:17px;margin:0;font-weight:600}
+.hd{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:10px}
+.small{font-size:13px;color:var(--mute)}
+button,select,input{font:inherit;font-size:16px;color:inherit}
+button:focus-visible,select:focus-visible,input:focus-visible,label.go:focus-within{outline:3px solid var(--acc);outline-offset:2px}
+.hide{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<style>
+.top{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+h1{font-size:28px;line-height:1.1;margin:0;letter-spacing:.02em}
+.seg{display:grid;grid-template-columns:1fr 1fr;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:4px;margin-top:14px}
+.seg button{border:0;background:none;border-radius:11px;min-height:44px;cursor:pointer;color:var(--mute)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg);font-weight:600}
+</style>
+<div class="top"><h1>精密測錶機</h1><span class="small">機械錶走時分析</span></div>
+<div class="seg" role="group" aria-label="量測方式">
+  <button id="mLive" aria-pressed="true">即時麥克風</button>
+  <button id="mFile" aria-pressed="false">分析錄音檔</button>
+</div>
+
+<style>
+.dial{padding:10px 12px 14px}
+.dial svg{display:block;width:100%;max-width:400px;margin:0 auto;height:auto}
+.dial .tk{stroke:var(--mute)}.dial .tk.mj{stroke:var(--ink)}
+.dial .lb{fill:var(--mute);font-size:13px;text-anchor:middle;font-family:"Barlow Condensed",sans-serif}
+.dial .band{stroke:var(--acc-soft);fill:none;stroke-width:8}
+.dial #ndl{transform-box:view-box;transform-origin:160px 160px;transition:transform .7s cubic-bezier(.3,1.4,.5,1)}
+.dial .big{fill:var(--ink);font-size:58px;font-weight:600;text-anchor:middle;font-family:"Barlow Condensed",sans-serif}
+.dial .unit{fill:var(--mute);font-size:14px;text-anchor:middle}
+.stats{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border-top:1px solid var(--line);margin-top:6px;padding-top:12px}
+.stats div{text-align:center}.stats div+div{border-left:1px solid var(--line)}
+.stats b{display:block;font-size:13px;font-weight:500;color:var(--mute)}
+.stats .v{font-size:clamp(28px,8.5vw,38px);font-weight:600;line-height:1.05;white-space:nowrap}
+.stats .u{font-size:13px;color:var(--mute);margin-left:2px}
+.qual{text-align:center;font-size:13px;color:var(--mute);margin-top:10px;min-height:20px}
+</style>
+<div class="card dial">
+  <svg viewBox="0 0 320 252" role="img" aria-label="日差錶盤">
+    <g id="ticks"></g>
+    <path class="band" id="band"></path>
+    <g id="ndl"><line x1="160" y1="178" x2="160" y2="44" stroke="var(--acc)" stroke-width="3.2" stroke-linecap="round"/><circle cx="160" cy="160" r="9" fill="var(--acc)"/><circle cx="160" cy="160" r="3.5" fill="var(--card)"/></g>
+    <text class="big num" id="rRate" x="160" y="224">—</text>
+    <text class="unit" x="160" y="247">日差（秒/日）</text>
+  </svg>
+  <div class="stats">
+    <div><b>擺幅</b><span class="v num" id="rAmp">—</span><span class="u">°</span></div>
+    <div><b>擺差</b><span class="v num" id="rBeat">—</span><span class="u">ms</span></div>
+    <div><b>擺頻</b><span class="v num" id="rBph">—</span></div>
+  </div>
+  <div class="qual" id="qual">把錶貼近麥克風後開始量測</div>
+</div>
+
+<style>
+.go{display:block;width:100%;min-height:58px;border:0;border-radius:18px;background:var(--acc);color:#fff;font-size:18px;font-weight:600;cursor:pointer;text-align:center;line-height:58px;padding:0;margin-top:14px;position:relative;box-shadow:0 10px 24px -14px var(--acc)}
+.go.stop{background:var(--ink);color:var(--bg)}
+.status{display:flex;align-items:center;gap:10px;font-size:14px;color:var(--mute);margin-top:10px;min-height:24px}
+.meter{flex:0 0 64px;height:6px;border-radius:3px;background:var(--line);overflow:hidden}
+.meter span{display:block;height:100%;width:0;background:var(--acc);transition:width .3s}
+</style>
+<div id="pLive"><button class="go" id="btn">開始測量</button></div>
+<div id="pFile" class="hide"><label class="go">選擇錄音檔<input type="file" id="file" accept="audio/*,.m4a,.wav,.mp3,.aac,.caf" style="position:absolute;opacity:0;width:1px;height:1px"></label></div>
+<div class="status"><div class="meter" title="訊號強度"><span id="meter"></span></div><span id="status">準備就緒</span></div>
+
+<style>
+.fig{position:relative;height:220px;border-radius:14px;background:var(--bg);overflow:hidden}
+.fig.s{height:150px}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+.chips{display:flex;gap:6px}
+.chips button{border:1px solid var(--line);background:none;border-radius:999px;min-height:36px;padding:0 11px;font-size:14px;color:var(--mute);cursor:pointer}
+.chips button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin-top:8px}
+.legend i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;vertical-align:middle}
+</style>
+<div class="card">
+  <div class="hd"><h2>走時軌跡</h2><div class="chips" id="zoom"><button data-z="1">±1</button><button data-z="3">±3</button><button data-z="10">±10</button><button data-z="30">±30</button></div></div>
+  <div class="fig"><canvas id="cv"></canvas></div>
+  <div class="legend"><span><i style="background:var(--acc)"></i>滴</span><span><i style="background:var(--dot2)"></i>答</span><span>往上斜＝走快・兩列分開＝擺差</span></div>
+</div>
+
+<div class="card">
+  <div class="hd"><h2>聲紋</h2><span class="small">平均後的滴、答波形</span></div>
+  <div class="fig s"><canvas id="cv2"></canvas></div>
+  <div class="legend"><span>直線標記：第一聲（釋放）與最後一聲（落下），兩者間隔換算為擺幅</span></div>
+</div>
+
+<style>
+.set{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.set label{display:flex;flex-direction:column;font-size:14px;color:var(--mute);gap:4px}
+.set select,.set input[type=number]{min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 10px}
+.set input[type=range]{min-height:44px;accent-color:var(--acc)}
+</style>
+<div class="card">
+  <div class="hd"><h2>設定</h2></div>
+  <div class="set">
+    <label>擺頻（BPH）<select id="sBph"><option value="0">自動偵測</option><option>14400</option><option>18000</option><option>19800</option><option>21600</option><option>25200</option><option>28800</option><option>36000</option></select></label>
+    <label>擺輪升角（度）<input type="number" id="sLift" value="52" min="30" max="70" step="0.5" inputmode="decimal"></label>
+    <label>靈敏度 <span id="sensV" class="num"></span><input type="range" id="sSens" min="1" max="10" value="5"></label>
+    <label>平均時間<select id="sAvg"><option value="10">10 秒</option><option value="20">20 秒</option><option value="40">40 秒</option><option value="60">60 秒</option></select></label>
+  </div>
+</div>
+
+<style>
+.logrow{display:flex;gap:8px;flex-wrap:wrap}
+.logrow select{flex:1 1 150px;min-height:44px;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:0 10px}
+.btn2{min-height:44px;border-radius:12px;border:1px solid var(--ink);background:var(--ink);color:var(--bg);padding:0 16px;cursor:pointer;font-weight:600}
+.btn3{min-height:36px;border-radius:10px;border:1px solid var(--line);background:none;color:var(--mute);padding:0 12px;cursor:pointer;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}
+td,th{padding:8px 4px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+td:first-child,th:first-child{text-align:left}
+th{color:var(--mute);font-weight:500;font-size:13px}
+.sum{display:flex;gap:18px;flex-wrap:wrap;margin-top:10px;font-size:14px;color:var(--mute)}
+.sum b{color:var(--ink);font-size:20px;font-weight:600;margin-left:4px}
+.empty{color:var(--mute);font-size:14px;padding:12px 0 2px}
+</style>
+<div class="card">
+  <div class="hd"><h2>姿勢記錄</h2><button class="btn3" id="clr">清除</button></div>
+  <div class="logrow">
+    <select id="pos"><option>面朝上</option><option>面朝下</option><option>錶冠朝上</option><option>錶冠朝下</option><option>錶冠朝左</option><option>錶冠朝右</option></select>
+    <button class="btn2" id="rec">記錄目前讀數</button>
+  </div>
+  <div id="log"></div>
+</div>
+
+<style>
+.tips h2{margin-bottom:6px}
+.tips ol{padding-left:1.3em;margin:0 0 12px}.tips li{margin:5px 0}
+.tips p{margin:6px 0;font-size:14px;color:var(--mute)}
+</style>
+<div class="card tips">
+  <h2>量測要領</h2>
+  <ol>
+    <li>安靜房間，關掉風扇冷氣。手機平放在毛巾上，錶背或錶耳緊貼手機底部麥克風孔。用有線耳機麥克風夾住錶會更清楚。</li>
+    <li>錶要上滿鍊，量測至少 30 秒讓讀數穩定，看錶盤下方的「誤差範圍」縮小到 ±0.5 秒/日以內就很可靠。</li>
+    <li>聲紋應該看到清楚的兩三個峰。如果一片雜亂，調整靈敏度或重新擺放。</li>
+    <li>擺幅需正確升角：ETA 2824、Sellita SW200、NH35 等多數機芯為 52°，部分機芯 50–53°，請查機芯規格。</li>
+    <li>錄音檔模式：iPhone「語音備忘錄」請到設定關閉「增強錄音」並選無損格式，錄 30 秒到 2 分鐘。</li>
+  </ol>
+  <p>參考：面朝上滿鍊時，日差 −5 到 +10 秒、擺幅 250°–310°、擺差 0.5 ms 以下為良好狀態；擺幅低於 200° 或擺差超過 1.5 ms 建議送修保養。手機麥克風不是專業感測器，擺幅為估算值。</p>
+  <p>第一次按「開始測量」時，瀏覽器會詢問麥克風權限，請選允許。</p>
+</div>
+</div>
+
+<script id="core">
+const BPHS=[12000,14400,18000,19800,21600,25200,28800,36000,43200];
+function makeDet(sr,sens){
+  const f=1800,w=2*Math.PI*f/sr,c=Math.cos(w),s=Math.sin(w),al=s/(2*Math.SQRT1_2),a0=1+al;
+  const b0=(1+c)/2/a0,b1=-(1+c)/a0,b2=b0,a1=-2*c/a0,a2=(1-al)/a0;
+  const st=new Float64Array(8),rel=Math.exp(-1/(0.0008*sr)),na=1/(0.3*sr),wa=1/(0.02*sr),cs=1-Math.exp(-1/(0.00015*sr));
+  const D=Math.max(1,Math.round(sr/12000)),PRE=Math.round(0.02*sr),POST=Math.round(0.02*sr),SEA=Math.round(0.02*sr),G=Math.round(0.002*sr);
+  const NS=Math.floor((PRE+POST)/D),L=1<<Math.ceil(Math.log2(sr*0.5)),m=L-1,ring=new Float32Array(L);
+  const d={sr,D,PRE,NS,n:0,env:0,sm:0,noise:0,k:9,gap:Math.round(0.06*sr),ticks:[],pend:[],snr:0,last:-1e12,pk:0,cm:0};
+  d.setSens=v=>{d.k=2.5+(10-v)*0.8};d.setSens(sens||5);
+  d.push=buf=>{
+    let e=d.env,sm=d.sm,noise=d.noise;
+    for(let i=0;i<buf.length;i++){
+      const x=buf[i];
+      const y1=b0*x+b1*st[0]+b2*st[1]-a1*st[2]-a2*st[3];st[1]=st[0];st[0]=x;st[3]=st[2];st[2]=y1;
+      const y=b0*y1+b1*st[4]+b2*st[5]-a1*st[6]-a2*st[7];st[5]=st[4];st[4]=y1;st[7]=st[6];st[6]=y;
+      const a=y<0?-y:y;e*=rel;if(a>e)e=a;sm+=(a-sm)*cs;ring[d.n&m]=sm;
+      const since=d.n-d.last;if(since<SEA){if(e>d.cm)d.cm=e}else if(since===SEA){d.pk=d.pk?d.pk*0.85+d.cm*0.15:d.cm;d.cm=0}
+      const warm=d.n<0.25*sr,thr=Math.max(d.pk?Math.min(noise*d.k,Math.max(noise*2.6,0.3*d.pk)):noise*d.k,1e-6);
+      if(warm)noise+=(e-noise)*wa;
+      else if(e<thr)noise+=(e-noise)*na;
+      else if(d.n-d.last>d.gap){d.last=d.n;d.pend.push(d.n)}
+      d.n++;
+    }
+    d.env=e;d.sm=sm;d.noise=noise;
+    while(d.pend.length&&d.n-d.pend[0]>SEA+POST+4){
+      const p=d.pend.shift();if(d.n-(p-G-PRE)>=L)continue;
+      let a=p,M=-1;for(let j=p-G;j<p+SEA;j++){const v=ring[j&m];if(v>M){M=v;a=j}}
+      const sn=new Float32Array(NS);for(let k=0;k<NS;k++)sn[k]=ring[(a-PRE+k*D)&m];
+      d.ticks.push({a,s:sn});d.snr=M/Math.max(noise*0.5,1e-9);
+    }
+    if(d.ticks.length>1600)d.ticks.splice(0,400);
+  };
+  return d;
+}
+function median(a){if(!a.length)return NaN;const b=Float64Array.from(a).sort(),h=b.length>>1;return b.length&1?b[h]:(b[h-1]+b[h])/2}
+function guessBph(ts){
+  const p=[];for(let i=2;i<ts.length;i++){const v=(ts[i]-ts[i-2])/2;if(v>0.06&&v<0.36)p.push(v)}
+  if(p.length<6)return 0;const T=median(p);let best=0,bd=1e9;
+  for(const b of BPHS){const dd=Math.abs(3600/b-T)/(3600/b);if(dd<bd){bd=dd;best=b}}
+  return bd<0.06?best:0;
+}
+function at(s,x){const i=Math.floor(x);if(i<0)return s[0];if(i>=s.length-1)return s[s.length-1];const f=x-i;return s[i]*(1-f)+s[i+1]*f}
+function feats(t,fs){
+  const b=median(Array.from(t).sort((x,y)=>x-y).slice(0,Math.ceil(t.length*0.4)));
+  const v=Array.from(t,x=>x-b);let M=0;for(const x of v)if(x>M)M=x;
+  const w=Math.max(2,Math.round(0.0004*fs)),pk=[];
+  for(let j=w;j<v.length-w;j++){if(v[j]<0.12*M)continue;let top=true;for(let k=j-w;k<=j+w;k++)if(v[k]>v[j]||(v[k]===v[j]&&k<j)){top=false;break}if(top)pk.push(j)}
+  const on=j=>{const h=0.5*v[j];let k=j;while(k>0&&v[k-1]>h&&v[k-1]<=v[k])k--;if(k>0&&v[k-1]<=h)return k-1+(h-v[k-1])/(v[k]-v[k-1]);return k};
+  if(!pk.length)return null;
+  const f1=on(pk[0]);let last=-1;
+  for(const j of pk){const dt=(j-pk[0])/fs;if(dt>=0.001&&dt<=0.025&&v[j]>=0.25*M)last=j}
+  return {v,M,pk,f1,f3:last>=0?on(last):NaN,lt:last>=0?(on(last)-f1)/fs:NaN};
+}
+// tk: [{a,s}], o: {sr,D,PRE,bph}
+function analyze(tk,o){
+  if(tk.length<12)return null;
+  const T=3600/o.bph,fs=o.sr/o.D,NS=tk[0].s.length,R=Math.max(3,Math.round(0.0015*fs));
+  const sel=[],n=[];
+  for(let i=0;i<tk.length;i++){
+    const t=tk[i].a/o.sr;if(!sel.length){sel.push(i);n.push(0);continue}
+    const k=Math.round((t-tk[sel[sel.length-1]].a/o.sr)/T);if(k<1)continue;sel.push(i);n.push(n[n.length-1]+k);
+  }
+  const N=sel.length;if(N<12)return null;
+  const S=sel.map(i=>tk[i].s),lag=new Float64Array(N),ok=new Uint8Array(N).fill(1),cc=new Float64Array(N);
+  const tm=[null,null];
+  for(let it=0;it<3;it++){
+    for(let q=0;q<2;q++){
+      const acc=new Float64Array(NS);let cnt=0;
+      for(let i=0;i<N;i++)if(ok[i]&&(n[i]&1)===q){for(let j=0;j<NS;j++)acc[j]+=at(S[i],j+lag[i]);cnt++}
+      if(cnt<4)return null;for(let j=0;j<NS;j++)acc[j]/=cnt;tm[q]=acc;
+    }
+    const z=tm.map(t=>{let mu=0;for(let j=R;j<NS-R;j++)mu+=t[j];mu/=NS-2*R;const o2=new Float64Array(NS);let nn=0;for(let j=R;j<NS-R;j++){o2[j]=t[j]-mu;nn+=o2[j]*o2[j]}return {z:o2,nn:Math.sqrt(nn)}});
+    for(let i=0;i<N;i++){
+      const {z:zz,nn}=z[n[i]&1],s=S[i],base=Math.round(lag[i]);let bL=0,bc=-Infinity;const c=[];
+      for(let Lg=-R;Lg<=R;Lg++){let acc=0;const off=base+Lg;for(let j=R;j<NS-R;j++){const k=j+off;if(k>=0&&k<NS)acc+=zz[j]*s[k]}c.push(acc);if(acc>bc){bc=acc;bL=Lg}}
+      let dl=0;const ix=bL+R;if(ix>0&&ix<c.length-1){const y0=c[ix-1],y1=c[ix],y2=c[ix+1],den=y0-2*y1+y2;if(den<0)dl=0.5*(y0-y2)/den}
+      lag[i]=base+bL+dl;
+      let mu=0,ss=0;const off=base+bL;for(let j=R;j<NS-R;j++){const k=Math.min(NS-1,Math.max(0,j+off));mu+=s[k]}mu/=NS-2*R;
+      for(let j=R;j<NS-R;j++){const k=Math.min(NS-1,Math.max(0,j+off));ss+=(s[k]-mu)**2}
+      cc[i]=bc/(nn*Math.sqrt(ss)+1e-12);
+      ok[i]=cc[i]>0.6&&Math.abs(bL)<R?1:0;
+    }
+  }
+  const F=tm.map(t=>feats(t,fs));if(!F[0]||!F[1])return null;
+  // common timing feature: first sound of each template
+  const t=new Float64Array(N);
+  for(let i=0;i<N;i++)t[i]=(tk[sel[i]].a-o.PRE)/o.sr+(F[n[i]&1].f1+lag[i])/fs;
+  const lts=[F[0].lt,F[1].lt].filter(isFinite);
+  return {bph:o.bph,T,t,n,ok,cc,tm,F,fs,lt:lts.length?lts.reduce((x,y)=>x+y)/lts.length:NaN,ltDiff:lts.length===2?Math.abs(lts[0]-lts[1])/Math.max(...lts):NaN};
+}
+function fit(t,n,ok,bph){
+  const T=3600/bph;let keep=Array.from(ok,Boolean),S=0,A=[0,0],res=[],sxx=0;
+  for(let pass=0;pass<3;pass++){
+    const c=[0,0],sn=[0,0],st=[0,0];
+    for(let i=0;i<n.length;i++)if(keep[i]){const q=n[i]&1;c[q]++;sn[q]+=n[i];st[q]+=t[i]}
+    if(c[0]<4||c[1]<4)return null;
+    const mn=[sn[0]/c[0],sn[1]/c[1]],mt=[st[0]/c[0],st[1]/c[1]];sxx=0;let sxy=0;
+    for(let i=0;i<n.length;i++)if(keep[i]){const q=n[i]&1,dx=n[i]-mn[q];sxx+=dx*dx;sxy+=dx*(t[i]-mt[q])}
+    if(!sxx)return null;S=sxy/sxx;A=[mt[0]-S*mn[0],mt[1]-S*mn[1]];
+    res=Array.from(n,(v,i)=>t[i]-(A[v&1]+S*v));
+    if(pass<2){const mad=median(res.filter((_,i)=>keep[i]).map(Math.abs))*1.4826;keep=res.map((r,i)=>ok[i]&&Math.abs(r)<Math.max(4*mad,0.00015))}
+  }
+  let ss=0,u=0;for(let i=0;i<res.length;i++)if(keep[i]){ss+=res[i]*res[i];u++}
+  const sig=Math.sqrt(ss/Math.max(1,u-3));
+  return {rate:(T/S-1)*86400,rateErr:86400*sig/Math.sqrt(sxx)/T*1.96,beat:Math.abs(A[1]-A[0])*1000,sigma:sig*1000,used:u,keep};
+}
+function ampOf(lt,bph,lift){if(!isFinite(lt))return NaN;const arg=Math.PI*lt*bph/7200;if(arg<=0||arg>=Math.PI/2)return NaN;const A=lift/(2*Math.sin(arg));return A>=90&&A<=360?A:NaN}
+</script>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const S={bph:0,lift:52,sens:5,zoom:3,avg:20};
+try{Object.assign(S,JSON.parse(localStorage.getItem('tg2-set')||'{}'))}catch(e){}
+const save=()=>{try{localStorage.setItem('tg2-set',JSON.stringify(S))}catch(e){}};
+$('sBph').value=String(S.bph);$('sLift').value=S.lift;$('sSens').value=S.sens;$('sAvg').value=String(S.avg);$('sensV').textContent=S.sens;
+let det=null,ac=null,stream=null,node=null,running=false,timer=0,res=null,cur=null,lastBph=0,fileMode=false;
+
+// dial
+{const g=[],cx=160,cy=160,R=128,P=(v,r)=>{const a=v/60*120*Math.PI/180;return [cx+r*Math.sin(a),cy-r*Math.cos(a)]};
+for(let v=-60;v<=60;v+=5){const mj=v%20===0,[x1,y1]=P(v,R),[x2,y2]=P(v,R-(mj?15:8));g.push(`<line class="tk${mj?' mj':''}" x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke-width="${mj?2:1}"/>`);
+if(mj){const [lx,ly]=P(v,R-32);g.push(`<text class="lb" x="${lx.toFixed(1)}" y="${(ly+4).toFixed(1)}">${v>0?'+'+v:v}</text>`)}}
+$('ticks').innerHTML=g.join('');const [bx1,by1]=P(-4,R+9),[bx2,by2]=P(6,R+9);$('band').setAttribute('d',`M${bx1.toFixed(1)} ${by1.toFixed(1)}A${R+9} ${R+9} 0 0 1 ${bx2.toFixed(1)} ${by2.toFixed(1)}`)}
+function needle(v){const n=$('ndl');if(!isFinite(v)){n.style.transform='rotate(0deg)';n.style.opacity=.35;return}n.style.opacity=1;n.style.transform=`rotate(${Math.max(-63,Math.min(63,v))*2}deg)`}
+needle(NaN);
+
+function fmt(v,dp,sign){if(!isFinite(v))return '—';const s=Math.abs(v).toFixed(dp);return v<0&&+s?'−'+s:(sign&&+s?'+'+s:s)}
+function setStatus(t){$('status').textContent=t}
+function show(f,amp,bph){
+  cur=f?{rate:f.rate,beat:f.beat,amp,bph}:null;
+  $('rRate').textContent=f?fmt(f.rate,1,true):'—';needle(f?f.rate:NaN);
+  $('rBeat').textContent=f?fmt(f.beat,1):'—';$('rAmp').textContent=fmt(amp,0);
+  $('rBph').textContent=bph?bph.toLocaleString('en-US'):'—';
+  $('qual').textContent=f?`誤差範圍 ±${f.rateErr<0.05?'0.05':f.rateErr.toFixed(2)} 秒/日・時間抖動 ${f.sigma.toFixed(2)} ms・${f.used} 拍`:(running?'正在聆聽滴答聲…':'把錶貼近麥克風後開始量測');
+}
+const css=v=>getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+function prep(c){const dpr=window.devicePixelRatio||1,W=c.clientWidth,H=c.clientHeight;c.width=Math.round(W*dpr);c.height=Math.round(H*dpr);const x=c.getContext('2d');x.setTransform(dpr,0,0,dpr,0,0);x.clearRect(0,0,W,H);return [x,W,H]}
+function med(a){const b=[...a].sort((x,y)=>x-y);return b.length?b[b.length>>1]:0}
+function drawTrace(){
+  const [c,W,H]=prep($('cv')),z=S.zoom,line=css('--line'),mute=css('--mute'),pad=14,ih=H-2*pad;
+  c.font='12px system-ui,sans-serif';c.lineWidth=1;
+  for(const f of [-1,-.5,0,.5,1]){const y=Math.round(pad+ih/2-f*ih/2)+.5;c.strokeStyle=line;c.globalAlpha=f?.7:1;c.beginPath();c.moveTo(0,y);c.lineTo(W,y);c.stroke()}
+  c.globalAlpha=1;c.fillStyle=mute;c.fillText('+'+z+' ms',8,pad+14);c.fillText('−'+z+' ms',8,H-pad-5);
+  if(!res){c.textAlign='center';c.fillText(running?'聆聽中…':'尚無資料',W/2,H/2-8);return}
+  const {t,n,T}=res,keep=res.keep,t0=t[0],ys=[];for(let i=0;i<t.length;i++)ys.push((t0+n[i]*T-t[i])*1000);
+  const ctr=med(ys.slice(-80)),x0=t[0],x1=Math.max(t[t.length-1],x0+1e-6),L=56,acc=css('--acc'),d2=css('--dot2');
+  for(let i=0;i<t.length;i++){const dy=ys[i]-ctr;if(Math.abs(dy)>z)continue;
+    c.fillStyle=n[i]&1?d2:acc;c.globalAlpha=keep[i]?.9:.25;c.beginPath();c.arc(L+(t[i]-x0)/(x1-x0)*(W-L-10),pad+ih/2-dy/z*ih/2,2.1,0,6.283);c.fill()}
+  c.globalAlpha=1;
+}
+function drawPrint(){
+  const [c,W,H]=prep($('cv2')),mute=css('--mute');c.font='12px system-ui,sans-serif';
+  if(!res||!res.F){c.fillStyle=mute;c.textAlign='center';c.fillText('尚無資料',W/2,H/2);return}
+  const fs=res.fs,cols=[css('--acc'),css('--dot2')],rows=[[8,H/2-6],[H/2+4,H-18]];
+  const lo=Math.min(res.F[0].f1,res.F[1].f1)-0.004*fs,hi=lo+0.03*fs,X=j=>(j-lo)/(hi-lo)*W;
+  for(let q=0;q<2;q++){const F=res.F[q],[y0,y1]=rows[q],h=y1-y0;
+    c.strokeStyle=cols[q];c.lineWidth=1.6;c.beginPath();
+    for(let j=Math.max(0,Math.floor(lo));j<Math.min(F.v.length,hi);j++){const x=X(j),y=y1-Math.max(0,F.v[j])/F.M*h;j===Math.max(0,Math.floor(lo))?c.moveTo(x,y):c.lineTo(x,y)}c.stroke();
+    c.setLineDash([3,3]);c.lineWidth=1;for(const m of [F.f1,F.f3])if(isFinite(m)){c.beginPath();c.moveTo(X(m),y0);c.lineTo(X(m),y1);c.stroke()}c.setLineDash([]);
+    c.fillStyle=mute;c.fillText(q?'答':'滴',W-18,y0+12)}
+  c.fillStyle=mute;for(let ms=0;ms<=30;ms+=5){const x=X(lo+ms*fs/1000);c.fillText(ms+' ms',x+2,H-4)}
+}
+function draw(){drawTrace();drawPrint()}
+
+function compute(final){
+  const sr=det.sr,tk=det.ticks,end=det.n,win=final?tk:tk.filter(x=>x.a>end-60*sr);
+  const bph=S.bph||guessBph(win.map(x=>x.a/sr))||lastBph;
+  if(!bph){res=null;show(null,NaN,0);return 0}
+  lastBph=bph;if(!final)det.gap=Math.round(0.6*3600/bph*sr);
+  const r=analyze(win,{sr,D:det.D,PRE:det.PRE,bph});
+  if(!r){res=null;show(null,NaN,bph);return 0}
+  const tEnd=r.t[r.t.length-1],from=final?-1:tEnd-S.avg;
+  const ok=Array.from(r.ok,(v,i)=>v&&r.t[i]>from?1:0),f=fit(r.t,r.n,ok,bph),fa=fit(r.t,r.n,r.ok,bph);
+  res={...r,keep:fa?fa.keep:r.ok};
+  show(f&&f.used>=12?f:null,ampOf(r.lt,bph,S.lift),bph);
+  return f?f.used:0;
+}
+function meter(){const s=det?det.snr:0;$('meter').style.width=Math.min(100,Math.max(0,Math.log10(Math.max(s,1))/1.6*100))+'%'}
+
+async function start(){
+  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noMic();return}
+  try{const AC=window.AudioContext||window.webkitAudioContext;ac=new AC();
+    stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await ac.resume();
+  }catch(e){if(ac){ac.close();ac=null}noMic(e);return}
+  const src=ac.createMediaStreamSource(stream);node=ac.createScriptProcessor(4096,1,1);
+  det=makeDet(ac.sampleRate,S.sens);lastBph=S.bph;res=null;
+  node.onaudioprocess=ev=>{det.push(ev.inputBuffer.getChannelData(0));ev.outputBuffer.getChannelData(0).fill(0)};
+  const g=ac.createGain();g.gain.value=0;src.connect(node);node.connect(g);g.connect(ac.destination);
+  running=true;$('btn').textContent='停止';$('btn').classList.add('stop');setStatus('聆聽中…');show(null,NaN,0);
+  timer=setInterval(update,700);draw();
+}
+function update(){
+  if(!det)return;const used=compute(false),secs=Math.round(det.n/det.sr),heard=det.ticks.filter(x=>x.a>det.n-5*det.sr).length;
+  setStatus(used>=12?`測量中 ${secs} 秒`:(heard<3?`${secs} 秒・還沒聽到滴答聲，請把錶貼緊麥克風`:`${secs} 秒・正在鎖定節拍…`));meter();draw();
+}
+function stop(){
+  running=false;clearInterval(timer);try{node&&node.disconnect()}catch(e){}
+  if(stream)stream.getTracks().forEach(t=>t.stop());if(ac)ac.close();ac=null;stream=null;node=null;
+  $('btn').textContent='開始測量';$('btn').classList.remove('stop');setStatus(cur?`已停止・顯示最後 ${S.avg} 秒的結果`:'已停止');draw();
+}
+function noMic(e){setStatus(e&&e.name==='NotAllowedError'?'麥克風被拒絕：請在瀏覽器設定允許麥克風，或改用「分析錄音檔」。':'這個視窗不能使用麥克風，請改用「分析錄音檔」。')}
+$('btn').onclick=()=>running?stop():start();
+function setMode(live){fileMode=!live;$('mLive').setAttribute('aria-pressed',live);$('mFile').setAttribute('aria-pressed',!live);$('pLive').classList.toggle('hide',!live);$('pFile').classList.toggle('hide',live);if(!live&&running)stop()}
+$('mLive').onclick=()=>setMode(true);$('mFile').onclick=()=>setMode(false);
+
+let fileData=null;
+function runFile(){
+  const {data,sr,name}=fileData,go=gap=>{const d=makeDet(sr,S.sens);if(gap)d.gap=gap;for(let i=0;i<data.length;i+=8192)d.push(data.subarray(i,i+8192));return d};
+  det=go(0);const bph=S.bph||guessBph(det.ticks.map(x=>x.a/sr));if(bph)det=go(Math.round(0.6*3600/bph*sr));
+  det.ticks=det.ticks.filter(x=>x.a>0.4*sr);lastBph=bph;
+  const used=compute(true),dur=data.length/sr;meter();draw();
+  setStatus(used>=12?`已分析「${name}」・${dur.toFixed(0)} 秒`:(det.ticks.length<10?'錄音裡聽不到清楚的滴答聲：調高靈敏度或重錄。':'節拍不規律：試試手動指定擺頻或調整靈敏度。'));
+}
+$('file').onchange=async ev=>{
+  const f=ev.target.files[0];if(!f)return;setStatus('讀取中…');
+  try{const buf=await f.arrayBuffer(),AC=window.AudioContext||window.webkitAudioContext,a=new AC();
+    const au=await new Promise((ok,no)=>{const p=a.decodeAudioData(buf,ok,no);if(p&&p.then)p.then(ok,no)});a.close();
+    fileData={data:au.getChannelData(0),sr:au.sampleRate,name:f.name};setStatus('分析中…');setTimeout(runFile,30);
+  }catch(e){setStatus('無法讀取這個音訊檔，請改用 m4a、wav 或 mp3。')}
+  ev.target.value='';
+};
+const redo=()=>{if(running)update();else if(fileMode&&fileData)runFile()};
+$('sBph').onchange=e=>{S.bph=+e.target.value;save();redo()};
+$('sLift').onchange=e=>{const v=+e.target.value;if(v>=20&&v<=80){S.lift=v;save();redo()}};
+$('sSens').oninput=e=>{S.sens=+e.target.value;$('sensV').textContent=S.sens;if(det)det.setSens(S.sens);save()};
+$('sSens').onchange=()=>{if(!running&&fileMode&&fileData)runFile()};
+$('sAvg').onchange=e=>{S.avg=+e.target.value;save();redo()};
+const zb=[...document.querySelectorAll('#zoom button')];
+const setZ=z=>{S.zoom=z;zb.forEach(b=>b.setAttribute('aria-pressed',+b.dataset.z===z));save();drawTrace()};
+zb.forEach(b=>b.onclick=()=>setZ(+b.dataset.z));setZ(S.zoom);
+
+// position log
+let log=[];try{log=JSON.parse(localStorage.getItem('tg2-log')||'[]')}catch(e){}
+function renderLog(){
+  try{localStorage.setItem('tg2-log',JSON.stringify(log))}catch(e){}
+  if(!log.length){$('log').innerHTML='<div class="empty">量完一個姿勢就按「記錄」，換姿勢再量，就能比較各姿勢的差異。</div>';return}
+  const rows=log.map((r,i)=>`<tr><td>${r.pos}</td><td class="num">${fmt(r.rate,1,true)}</td><td class="num">${fmt(r.amp,0)}</td><td class="num">${fmt(r.beat,1)}</td><td><button class="btn3" data-i="${i}" aria-label="刪除">✕</button></td></tr>`).join('');
+  const rs=log.map(r=>r.rate),avg=rs.reduce((a,b)=>a+b,0)/rs.length,delta=Math.max(...rs)-Math.min(...rs);
+  $('log').innerHTML=`<table><tr><th>姿勢</th><th>日差 s/d</th><th>擺幅 °</th><th>擺差 ms</th><th></th></tr>${rows}</table><div class="sum"><span>平均日差<b class="num">${fmt(avg,1,true)}</b></span><span>最大姿勢差<b class="num">${fmt(delta,1)}</b></span></div>`;
+}
+$('log').onclick=e=>{const b=e.target.closest('button[data-i]');if(b){log.splice(+b.dataset.i,1);renderLog()}};
+$('rec').onclick=()=>{if(!cur){setStatus('還沒有可記錄的讀數');return}log.push({pos:$('pos').value,...cur});renderLog();setStatus(`已記錄「${$('pos').value}」`)};
+$('clr').onclick=()=>{log=[];renderLog()};
+renderLog();
+const ro=new ResizeObserver(draw);ro.observe($('cv'));
+draw();
+}
+</script>
+</body>
+</html>
