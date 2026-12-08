@@ -65,9 +65,10 @@ h1{font-size:28px;line-height:1.1;margin:0;letter-spacing:.02em}
 .stats b{display:block;font-size:13px;font-weight:500;color:var(--mute)}
 .stats .v{font-size:clamp(28px,8.5vw,38px);font-weight:600;line-height:1.05;white-space:nowrap}
 .stats .u{font-size:13px;color:var(--mute);margin-left:2px}
+.stale .big,.stale .v,.stale #ndl{opacity:.38;transition:opacity .3s}
 .qual{text-align:center;font-size:13px;color:var(--mute);margin-top:10px;min-height:20px}
 </style>
-<div class="card dial">
+<div class="card dial" id="dialCard">
   <svg viewBox="0 0 320 252" role="img" aria-label="日差錶盤">
     <g id="ticks"></g>
     <path class="band" id="band"></path>
@@ -169,7 +170,7 @@ th{color:var(--mute);font-weight:500;font-size:13px}
     <li>錄音檔模式：iPhone「語音備忘錄」請到設定關閉「增強錄音」並選無損格式，錄 30 秒到 2 分鐘。</li>
   </ol>
   <p>參考：面朝上滿鍊時，日差 −5 到 +10 秒、擺幅 250°–310°、擺差 0.5 ms 以下為良好狀態；擺幅低於 200° 或擺差超過 1.5 ms 建議送修保養。手機麥克風不是專業感測器，擺幅為估算值。</p>
-  <p>第一次按「開始測量」時，瀏覽器會詢問麥克風權限，請選允許。</p>
+  <p>第一次按「開始測量」時，瀏覽器會詢問麥克風權限，請選允許。錶不小心移開時會保留上次讀數，放回後約 2 秒重新鎖定。</p>
 </div>
 </div>
 
@@ -180,7 +181,7 @@ function makeDet(sr,sens){
   const b0=(1+c)/2/a0,b1=-(1+c)/a0,b2=b0,a1=-2*c/a0,a2=(1-al)/a0;
   const st=new Float64Array(8),rel=Math.exp(-1/(0.0008*sr)),na=1/(0.3*sr),wa=1/(0.02*sr),cs=1-Math.exp(-1/(0.00015*sr));
   const D=Math.max(1,Math.round(sr/12000)),PRE=Math.round(0.02*sr),POST=Math.round(0.02*sr),SEA=Math.round(0.02*sr),G=Math.round(0.002*sr);
-  const NS=Math.floor((PRE+POST)/D),L=1<<Math.ceil(Math.log2(sr*0.5)),m=L-1,ring=new Float32Array(L);
+  const HOLD=Math.round(0.6*sr),DK=Math.exp(-Math.LN2/(0.5*sr)),NS=Math.floor((PRE+POST)/D),L=1<<Math.ceil(Math.log2(sr*0.5)),m=L-1,ring=new Float32Array(L);
   const d={sr,D,PRE,NS,n:0,env:0,sm:0,noise:0,k:9,gap:Math.round(0.06*sr),ticks:[],pend:[],snr:0,last:-1e12,pk:0,cm:0};
   d.setSens=v=>{d.k=2.5+(10-v)*0.8};d.setSens(sens||5);
   d.push=buf=>{
@@ -190,7 +191,7 @@ function makeDet(sr,sens){
       const y1=b0*x+b1*st[0]+b2*st[1]-a1*st[2]-a2*st[3];st[1]=st[0];st[0]=x;st[3]=st[2];st[2]=y1;
       const y=b0*y1+b1*st[4]+b2*st[5]-a1*st[6]-a2*st[7];st[5]=st[4];st[4]=y1;st[7]=st[6];st[6]=y;
       const a=y<0?-y:y;e*=rel;if(a>e)e=a;sm+=(a-sm)*cs;ring[d.n&m]=sm;
-      const since=d.n-d.last;if(since<SEA){if(e>d.cm)d.cm=e}else if(since===SEA){d.pk=d.pk?d.pk*0.85+d.cm*0.15:d.cm;d.cm=0}
+      const since=d.n-d.last;if(since<SEA){if(e>d.cm)d.cm=e}else if(since===SEA){d.pk=d.pk?d.pk*0.85+Math.min(d.cm,3*d.pk)*0.15:d.cm;d.cm=0}else if(since>HOLD)d.pk*=DK;
       const warm=d.n<0.25*sr,thr=Math.max(d.pk?Math.min(noise*d.k,Math.max(noise*2.6,0.3*d.pk)):noise*d.k,1e-6);
       if(warm)noise+=(e-noise)*wa;
       else if(e<thr)noise+=(e-noise)*na;
@@ -207,6 +208,17 @@ function makeDet(sr,sens){
     if(d.ticks.length>1600)d.ticks.splice(0,400);
   };
   return d;
+}
+// split ticks into runs of regular beats; noise or a pause starts a new run
+function segments(tk,sr,bph){
+  const T=3600/bph*sr,tol=0.15*T,out=[];let cur=null,last=0,bad=0;
+  for(const x of tk){
+    if(!cur){cur=[x];last=x.a;bad=0;continue}
+    const dt=x.a-last,k=Math.round(dt/T);
+    if(k>=1&&k<=3&&Math.abs(dt-k*T)<tol){cur.push(x);last=x.a;bad=0}
+    else if(dt>3.5*T||++bad>=3){out.push(cur);cur=[x];last=x.a;bad=0}
+  }
+  if(cur)out.push(cur);return out;
 }
 function median(a){if(!a.length)return NaN;const b=Float64Array.from(a).sort(),h=b.length>>1;return b.length&1?b[h]:(b[h-1]+b[h])/2}
 function guessBph(ts){
@@ -238,6 +250,7 @@ function analyze(tk,o){
   }
   const N=sel.length;if(N<12)return null;
   const S=sel.map(i=>tk[i].s),lag=new Float64Array(N),ok=new Uint8Array(N).fill(1),cc=new Float64Array(N);
+  const ND=Math.floor(NS/4),R2=Math.round(0.012*fs/4),dec=a=>{const o=new Float64Array(ND);for(let j=0;j<ND;j++)o[j]=(a[4*j]+a[4*j+1]+a[4*j+2]+a[4*j+3])/4;return o},Sd=S.map(dec);
   const tm=[null,null];
   for(let it=0;it<3;it++){
     for(let q=0;q<2;q++){
@@ -246,8 +259,11 @@ function analyze(tk,o){
       if(cnt<4)return null;for(let j=0;j<NS;j++)acc[j]/=cnt;tm[q]=acc;
     }
     const z=tm.map(t=>{let mu=0;for(let j=R;j<NS-R;j++)mu+=t[j];mu/=NS-2*R;const o2=new Float64Array(NS);let nn=0;for(let j=R;j<NS-R;j++){o2[j]=t[j]-mu;nn+=o2[j]*o2[j]}return {z:o2,nn:Math.sqrt(nn)}});
+    const zdec=z.map(o=>{const d2=dec(o.z);let mu=0;for(const v of d2)mu+=v;mu/=ND;return d2.map(v=>v-mu)});
     for(let i=0;i<N;i++){
-      const {z:zz,nn}=z[n[i]&1],s=S[i],base=Math.round(lag[i]);let bL=0,bc=-Infinity;const c=[];
+      const {z:zz,nn}=z[n[i]&1],zd=zdec[n[i]&1],s=S[i],sd=Sd[i];
+      let cb=0,cv=-Infinity;for(let Lg=-R2;Lg<=R2;Lg++){let acc=0;for(let j=0;j<ND;j++){const k=j+Lg;if(k>=0&&k<ND)acc+=zd[j]*sd[k]}if(acc>cv){cv=acc;cb=Lg}}
+      const base=cb*4;let bL=0,bc=-Infinity;const c=[];
       for(let Lg=-R;Lg<=R;Lg++){let acc=0;const off=base+Lg;for(let j=R;j<NS-R;j++){const k=j+off;if(k>=0&&k<NS)acc+=zz[j]*s[k]}c.push(acc);if(acc>bc){bc=acc;bL=Lg}}
       let dl=0;const ix=bL+R;if(ix>0&&ix<c.length-1){const y0=c[ix-1],y1=c[ix],y2=c[ix+1],den=y0-2*y1+y2;if(den<0)dl=0.5*(y0-y2)/den}
       lag[i]=base+bL+dl;
@@ -303,6 +319,7 @@ needle(NaN);
 function fmt(v,dp,sign){if(!isFinite(v))return '—';const s=Math.abs(v).toFixed(dp);return v<0&&+s?'−'+s:(sign&&+s?'+'+s:s)}
 function setStatus(t){$('status').textContent=t}
 function show(f,amp,bph){
+  $('dialCard').classList.remove('stale');
   cur=f?{rate:f.rate,beat:f.beat,amp,bph}:null;
   $('rRate').textContent=f?fmt(f.rate,1,true):'—';needle(f?f.rate:NaN);
   $('rBeat').textContent=f?fmt(f.beat,1):'—';$('rAmp').textContent=fmt(amp,0);
@@ -338,18 +355,31 @@ function drawPrint(){
 }
 function draw(){drawTrace();drawPrint()}
 
+let guessCnt=0,guessPrev=0,state='idle';
 function compute(final){
   const sr=det.sr,tk=det.ticks,end=det.n,win=final?tk:tk.filter(x=>x.a>end-60*sr);
-  const bph=S.bph||guessBph(win.map(x=>x.a/sr))||lastBph;
-  if(!bph){res=null;show(null,NaN,0);return 0}
-  lastBph=bph;if(!final)det.gap=Math.round(0.6*3600/bph*sr);
-  const r=analyze(win,{sr,D:det.D,PRE:det.PRE,bph});
-  if(!r){res=null;show(null,NaN,bph);return 0}
+  let bph=S.bph||lastBph;
+  if(!S.bph){const g=guessBph((final?win:win.filter(x=>x.a>end-12*sr)).map(x=>x.a/sr));
+    if(!bph)bph=g;else if(g&&g!==bph){guessCnt=g===guessPrev?guessCnt+1:1;guessPrev=g;if(guessCnt>=4){bph=g;guessCnt=0}}else guessCnt=0}
+  if(!bph||!win.length){state=win.length?'lock':'quiet';stale();return 0}
+  if(bph!==lastBph)res=null;lastBph=bph;const T=3600/bph;if(!final)det.gap=Math.round(0.6*T*sr);
+  const segs=segments(win,sr,bph);
+  const sg=final?segs.reduce((x,y)=>y.length>=x.length?y:x):segs[segs.length-1];
+  const live=final||end-sg[sg.length-1].a<Math.max(0.8*sr,4*T*sr);
+  if(!live){state='lost';stale();return 0}
+  const r=sg.length>=12?analyze(sg,{sr,D:det.D,PRE:det.PRE,bph}):null;
+  if(!r){state='lock';stale();return 0}
   const tEnd=r.t[r.t.length-1],from=final?-1:tEnd-S.avg;
   const ok=Array.from(r.ok,(v,i)=>v&&r.t[i]>from?1:0),f=fit(r.t,r.n,ok,bph),fa=fit(r.t,r.n,r.ok,bph);
-  res={...r,keep:fa?fa.keep:r.ok};
-  show(f&&f.used>=12?f:null,ampOf(r.lt,bph,S.lift),bph);
-  return f?f.used:0;
+  if(!f||f.used<10||f.rateErr>5){state='lock';stale();return 0}
+  res={...r,keep:fa?fa.keep:r.ok};state='ok';
+  show(f,ampOf(r.lt,bph,S.lift),bph);
+  return f.used;
+}
+function stale(){
+  $('dialCard').classList.toggle('stale',!!cur);
+  $('qual').textContent=state==='lost'?(cur?'錶離開麥克風・顯示上次讀數':'聽不到滴答聲，請把錶貼緊麥克風'):(state==='lock'?(cur?'重新鎖定中・顯示上次讀數':'正在鎖定節拍…'):(running?'正在聆聽滴答聲…':'把錶貼近麥克風後開始量測'));
+  if(!cur){needle(NaN);$('rBph').textContent=lastBph?lastBph.toLocaleString('en-US'):'—'}
 }
 function meter(){const s=det?det.snr:0;$('meter').style.width=Math.min(100,Math.max(0,Math.log10(Math.max(s,1))/1.6*100))+'%'}
 
@@ -359,15 +389,15 @@ async function start(){
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await ac.resume();
   }catch(e){if(ac){ac.close();ac=null}noMic(e);return}
   const src=ac.createMediaStreamSource(stream);node=ac.createScriptProcessor(4096,1,1);
-  det=makeDet(ac.sampleRate,S.sens);lastBph=S.bph;res=null;
+  det=makeDet(ac.sampleRate,S.sens);lastBph=S.bph;res=null;cur=null;state='idle';$('dialCard').classList.remove('stale');
   node.onaudioprocess=ev=>{det.push(ev.inputBuffer.getChannelData(0));ev.outputBuffer.getChannelData(0).fill(0)};
   const g=ac.createGain();g.gain.value=0;src.connect(node);node.connect(g);g.connect(ac.destination);
   running=true;$('btn').textContent='停止';$('btn').classList.add('stop');setStatus('聆聽中…');show(null,NaN,0);
   timer=setInterval(update,700);draw();
 }
 function update(){
-  if(!det)return;const used=compute(false),secs=Math.round(det.n/det.sr),heard=det.ticks.filter(x=>x.a>det.n-5*det.sr).length;
-  setStatus(used>=12?`測量中 ${secs} 秒`:(heard<3?`${secs} 秒・還沒聽到滴答聲，請把錶貼緊麥克風`:`${secs} 秒・正在鎖定節拍…`));meter();draw();
+  if(!det)return;compute(false);const secs=Math.round(det.n/det.sr);
+  setStatus(state==='ok'?`測量中 ${secs} 秒`:state==='lost'||state==='quiet'?`${secs} 秒・沒有訊號，請把錶貼回麥克風`:`${secs} 秒・正在鎖定節拍…`);meter();draw();
 }
 function stop(){
   running=false;clearInterval(timer);try{node&&node.disconnect()}catch(e){}
@@ -383,8 +413,8 @@ let fileData=null;
 function runFile(){
   const {data,sr,name}=fileData,go=gap=>{const d=makeDet(sr,S.sens);if(gap)d.gap=gap;for(let i=0;i<data.length;i+=8192)d.push(data.subarray(i,i+8192));return d};
   det=go(0);const bph=S.bph||guessBph(det.ticks.map(x=>x.a/sr));if(bph)det=go(Math.round(0.6*3600/bph*sr));
-  det.ticks=det.ticks.filter(x=>x.a>0.4*sr);lastBph=bph;
-  const used=compute(true),dur=data.length/sr;meter();draw();
+  det.ticks=det.ticks.filter(x=>x.a>0.4*sr);lastBph=bph;cur=null;res=null;
+  const used=compute(true),dur=data.length/sr;if(!used){res=null;show(null,NaN,lastBph)}meter();draw();
   setStatus(used>=12?`已分析「${name}」・${dur.toFixed(0)} 秒`:(det.ticks.length<10?'錄音裡聽不到清楚的滴答聲：調高靈敏度或重錄。':'節拍不規律：試試手動指定擺頻或調整靈敏度。'));
 }
 $('file').onchange=async ev=>{
