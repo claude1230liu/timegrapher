@@ -165,12 +165,13 @@ th{color:var(--mute);font-weight:500;font-size:13px}
   <ol>
     <li>安靜房間，關掉風扇冷氣。手機平放在毛巾上，錶背或錶耳緊貼手機底部麥克風孔。用有線耳機麥克風夾住錶會更清楚。</li>
     <li>錶要上滿鍊，量測至少 30 秒讓讀數穩定，看錶盤下方的「誤差範圍」縮小到 ±0.5 秒/日以內就很可靠。</li>
-    <li>聲紋應該看到清楚的兩三個峰。如果一片雜亂，調整靈敏度或重新擺放。</li>
+    <li>環境吵雜也能量：程式會把聲音分成 5 個頻段，自動選用雜音最少的頻段（說話聲、冷氣聲多在低頻），並只在預測的滴答時間點聆聽。越吵需要越久才能鎖定（約 5–15 秒），誤差範圍也會較大；雜音真的太大時會顯示「正在鎖定」而不會給出錯誤數字。</li>
+    <li>聲紋應該看到清楚的兩三個峰。如果一片雜亂，把錶貼得更緊或調高靈敏度。</li>
     <li>擺幅需正確升角：ETA 2824、Sellita SW200、NH35 等多數機芯為 52°，部分機芯 50–53°，請查機芯規格。</li>
     <li>錄音檔模式：iPhone「語音備忘錄」請到設定關閉「增強錄音」並選無損格式，錄 30 秒到 2 分鐘。</li>
   </ol>
   <p>參考：面朝上滿鍊時，日差 −5 到 +10 秒、擺幅 250°–310°、擺差 0.5 ms 以下為良好狀態；擺幅低於 200° 或擺差超過 1.5 ms 建議送修保養。手機麥克風不是專業感測器，擺幅為估算值。</p>
-  <p>第一次按「開始測量」時，瀏覽器會詢問麥克風權限，請選允許。錶不小心移開時會保留上次讀數，放回後約 2 秒重新鎖定。</p>
+  <p>第一次按「開始測量」時，瀏覽器會詢問麥克風權限，請選允許。錶不小心移開時會保留上次讀數，放回後約 2–3 秒重新鎖定。</p>
 </div>
 </div>
 
@@ -241,6 +242,7 @@ function feats(t,fs){
 }
 // tk: [{a,s}], o: {sr,D,PRE,bph}
 function analyze(tk,o){
+  const ccMin=o.ccMin??0.6,coarse=o.coarse!==false;
   if(tk.length<12)return null;
   const T=3600/o.bph,fs=o.sr/o.D,NS=tk[0].s.length,R=Math.max(3,Math.round(0.0015*fs));
   const sel=[],n=[];
@@ -252,7 +254,7 @@ function analyze(tk,o){
   const S=sel.map(i=>tk[i].s),lag=new Float64Array(N),ok=new Uint8Array(N).fill(1),cc=new Float64Array(N);
   const ND=Math.floor(NS/4),R2=Math.round(0.012*fs/4),dec=a=>{const o=new Float64Array(ND);for(let j=0;j<ND;j++)o[j]=(a[4*j]+a[4*j+1]+a[4*j+2]+a[4*j+3])/4;return o},Sd=S.map(dec);
   const tm=[null,null];
-  for(let it=0;it<3;it++){
+  for(let it=0;it<(o.iters||3);it++){
     for(let q=0;q<2;q++){
       const acc=new Float64Array(NS);let cnt=0;
       for(let i=0;i<N;i++)if(ok[i]&&(n[i]&1)===q){for(let j=0;j<NS;j++)acc[j]+=at(S[i],j+lag[i]);cnt++}
@@ -262,7 +264,7 @@ function analyze(tk,o){
     const zdec=z.map(o=>{const d2=dec(o.z);let mu=0;for(const v of d2)mu+=v;mu/=ND;return d2.map(v=>v-mu)});
     for(let i=0;i<N;i++){
       const {z:zz,nn}=z[n[i]&1],zd=zdec[n[i]&1],s=S[i],sd=Sd[i];
-      let cb=0,cv=-Infinity;for(let Lg=-R2;Lg<=R2;Lg++){let acc=0;for(let j=0;j<ND;j++){const k=j+Lg;if(k>=0&&k<ND)acc+=zd[j]*sd[k]}if(acc>cv){cv=acc;cb=Lg}}
+      let cb=0,cv=-Infinity;if(!coarse){cb=Math.round(lag[i]/4)}else for(let Lg=-R2;Lg<=R2;Lg++){let acc=0;for(let j=0;j<ND;j++){const k=j+Lg;if(k>=0&&k<ND)acc+=zd[j]*sd[k]}if(acc>cv){cv=acc;cb=Lg}}
       const base=cb*4;let bL=0,bc=-Infinity;const c=[];
       for(let Lg=-R;Lg<=R;Lg++){let acc=0;const off=base+Lg;for(let j=R;j<NS-R;j++){const k=j+off;if(k>=0&&k<NS)acc+=zz[j]*s[k]}c.push(acc);if(acc>bc){bc=acc;bL=Lg}}
       let dl=0;const ix=bL+R;if(ix>0&&ix<c.length-1){const y0=c[ix-1],y1=c[ix],y2=c[ix+1],den=y0-2*y1+y2;if(den<0)dl=0.5*(y0-y2)/den}
@@ -270,10 +272,16 @@ function analyze(tk,o){
       let mu=0,ss=0;const off=base+bL;for(let j=R;j<NS-R;j++){const k=Math.min(NS-1,Math.max(0,j+off));mu+=s[k]}mu/=NS-2*R;
       for(let j=R;j<NS-R;j++){const k=Math.min(NS-1,Math.max(0,j+off));ss+=(s[k]-mu)**2}
       cc[i]=bc/(nn*Math.sqrt(ss)+1e-12);
-      ok[i]=cc[i]>0.6&&Math.abs(bL)<R?1:0;
+      ok[i]=cc[i]>ccMin&&Math.abs(bL)<R?1:0;
     }
   }
   const F=tm.map(t=>feats(t,fs));if(!F[0]||!F[1])return null;
+  if(o.align){ // tock reference = tick reference shifted by the best tick/tock waveform alignment
+    const a=F[0].v,b=F[1].v,W2=Math.round(0.01*fs);let bd=0,bv=-Infinity;const cs=[];
+    for(let d=-W2;d<=W2;d++){let acc=0;for(let j=0;j<NS;j++){const k=j+d;if(k>=0&&k<NS)acc+=a[j]*b[k]}cs.push(acc);if(acc>bv){bv=acc;bd=d}}
+    const ix=bd+W2;let dl=0;if(ix>0&&ix<cs.length-1){const y0=cs[ix-1],y2=cs[ix+1],den=y0-2*bv+y2;if(den<0)dl=0.5*(y0-y2)/den}
+    F[1]={...F[1],f1:F[0].f1+bd+dl};
+  }
   // common timing feature: first sound of each template
   const t=new Float64Array(N);
   for(let i=0;i<N;i++)t[i]=(tk[sel[i]].a-o.PRE)/o.sr+(F[n[i]&1].f1+lag[i])/fs;
@@ -297,6 +305,176 @@ function fit(t,n,ok,bph){
   return {rate:(T/S-1)*86400,rateErr:86400*sig/Math.sqrt(sxx)/T*1.96,beat:Math.abs(A[1]-A[0])*1000,sigma:sig*1000,used:u,keep};
 }
 function ampOf(lt,bph,lift){if(!isFinite(lt))return NaN;const arg=Math.PI*lt*bph/7200;if(arg<=0||arg>=Math.PI/2)return NaN;const A=lift/(2*Math.sin(arg));return A>=90&&A<=360?A:NaN}
+// ---------- noise-resistant engine: band envelopes + period folding + gated tracking ----------
+function bq(type,f,Q,sr){const w=2*Math.PI*f/sr,c=Math.cos(w),s=Math.sin(w),al=s/(2*Q),a0=1+al;
+  return type==='hp'?[(1+c)/2/a0,-(1+c)/a0,(1+c)/2/a0,-2*c/a0,(1-al)/a0]:[al/a0,0,-al/a0,-2*c/a0,(1-al)/a0]}
+const BANDS=[['hp',1800,0.7071],['bp',3500,1.4],['bp',6000,1.7],['bp',9500,2],['bp',14000,2.2]];
+function makeFE(sr,sec){
+  const sp=BANDS.filter(b=>b[1]<0.42*sr),B=sp.length,co=sp.map(b=>bq(b[0],b[1],b[2],sr)),st=sp.map(()=>new Float64Array(8));
+  const D=Math.max(1,Math.round(sr/12000)),fs=sr/D,L=1<<Math.ceil(Math.log2(sec*fs+1)),m=L-1;
+  const ring=sp.map(()=>new Float32Array(L)),sm=new Float64Array(B),cs=1-Math.exp(-1/(0.00015*sr));
+  const fe={sr,fs,D,B,L,n:0,m:0,freqs:sp.map(s=>s[1])};let ph=0;
+  // background level per 0.25 s block, computed once when each block completes
+  const blk=Math.max(64,Math.round(0.25*fs)),NB=Math.ceil(L/blk)+8,bmd=sp.map(()=>new Float64Array(NB)),bsc=sp.map(()=>new Float64Array(NB)),bv=sp.map(()=>[]);
+  fe.blk=blk;
+  const closeBlock=bi=>{for(let b=0;b<B;b++){const f=Float64Array.from(bv[b]).sort(),m0=f[f.length>>1];for(let i=0;i<f.length;i++)f[i]=Math.abs(f[i]-m0);f.sort();bmd[b][bi%NB]=m0;bsc[b][bi%NB]=1.4826*f[f.length>>1]+1e-12;bv[b].length=0}};
+  fe.push=buf=>{
+    for(let i=0;i<buf.length;i++){
+      const x=buf[i];
+      for(let b=0;b<B;b++){
+        const c=co[b],s=st[b];
+        const y1=c[0]*x+c[1]*s[0]+c[2]*s[1]-c[3]*s[2]-c[4]*s[3];s[1]=s[0];s[0]=x;s[3]=s[2];s[2]=y1;
+        const y=c[0]*y1+c[1]*s[4]+c[2]*s[5]-c[3]*s[6]-c[4]*s[7];s[5]=s[4];s[4]=y1;s[7]=s[6];s[6]=y;
+        sm[b]+=((y<0?-y:y)-sm[b])*cs;
+      }
+      if(++ph===D){ph=0;const k=fe.m&m,ib=fe.m%blk;for(let b=0;b<B;b++){ring[b][k]=sm[b];if(ib%3===0)bv[b].push(sm[b])}fe.m++;if(ib===blk-1)closeBlock(Math.floor((fe.m-1)/blk))}
+      fe.n++;
+    }
+  };
+  // robust z-score of each band over the last sec2 seconds, using the block statistics
+  fe.zwindow=sec2=>{
+    const done=Math.floor(fe.m/blk);if(done<1)return null;
+    const len=Math.min(fe.m,Math.floor(sec2*fs),L-2*blk),s0=fe.m-len,b0=Math.floor(s0/blk),first=Math.max(0,done-NB+2);
+    const st=(arr,bi)=>{const v=[];for(let i=bi-2;i<=bi+2;i++){const j=Math.min(done-1,Math.max(first,i));v.push(arr[j%NB])}v.sort((x,y)=>x-y);return v[2]};
+    const z=ring.map((r,b)=>{const o=new Float32Array(len);
+      for(let bi=b0;bi*blk<fe.m;bi++){const m0=st(bmd[b],bi),s1=st(bsc[b],bi),a=Math.max(s0,bi*blk),e=Math.min(fe.m,(bi+1)*blk);
+        for(let i=a;i<e;i++){let v=(r[i&m]-m0)/s1;o[i-s0]=v<-3?-3:v>25?25:v}}
+      return o});
+    return {s0,len,z};
+  };
+  fe.window=sec2=>{const len=Math.min(fe.m,Math.floor(sec2*fs),L),s0=fe.m-len;
+    return {s0,len,bands:ring.map(r=>{const o=new Float32Array(len);for(let i=0;i<len;i++)o[i]=r[(s0+i)&m];return o})}};
+  return fe;
+}
+function med5(a,k){const v=[];for(let i=k-2;i<=k+2;i++)if(i>=0&&i<a.length)v.push(a[i]);v.sort((x,y)=>x-y);return v[v.length>>1]}
+// local robust z-score: background level and spread per 0.25 s block
+function robustZ(e,fs){
+  const blk=Math.max(64,Math.round(0.25*fs)),nb=Math.ceil(e.length/blk),md=new Float64Array(nb),sc=new Float64Array(nb);
+  for(let k=0;k<nb;k++){const a=k*blk,b=Math.min(e.length,a+blk),v=[];for(let i=a;i<b;i+=3)v.push(e[i]);
+    const f=Float64Array.from(v).sort(),m0=f[f.length>>1];for(let i=0;i<f.length;i++)f[i]=Math.abs(f[i]-m0);f.sort();md[k]=m0;sc[k]=1.4826*f[f.length>>1]+1e-12}
+  const z=new Float32Array(e.length);
+  for(let k=0;k<nb;k++){const m0=med5(md,k),s0=med5(sc,k),a=k*blk,b=Math.min(e.length,a+blk);
+    for(let i=a;i<b;i++){let v=(e[i]-m0)/s0;z[i]=v<-3?-3:v>25?25:v}}
+  return z;
+}
+function pool(z,P1){const n=Math.floor(z.length/P1),o=new Float32Array(n);for(let j=0;j<n;j++){let s=0;for(let k=0;k<P1;k++)s+=z[j*P1+k];s/=P1;o[j]=s>6?6:s}return o}
+function foldScore(p,P,fast){
+  const nb=Math.ceil(P),sum=new Float64Array(nb),cnt=new Float64Array(nb);let ph=0;
+  for(let j=0;j<p.length;j++){const b=ph|0;sum[b]+=p[j];cnt[b]++;ph+=1;if(ph>=P)ph-=P}
+  const pr=new Float64Array(nb);for(let b=0;b<nb;b++)pr[b]=cnt[b]?sum[b]/cnt[b]:0;
+  const sp=new Float64Array(nb);for(let b=0;b<nb;b++)sp[b]=(pr[(b-1+nb)%nb]+2*pr[b]+pr[(b+1)%nb])/4;
+  let m0,s0;
+  if(fast){let a=0,b=0;for(const v of sp){a+=v;b+=v*v}a/=nb;const sd=Math.sqrt(Math.max(1e-24,b/nb-a*a));let c2=0,n2=0,q2=0;for(const v of sp)if(v<a+2.5*sd){c2+=v;q2+=v*v;n2++}m0=c2/n2;s0=Math.sqrt(Math.max(1e-24,q2/n2-m0*m0))*1.1+1e-12}
+  else{const srt=Float64Array.from(sp).sort();m0=srt[nb>>1];const dv=Float64Array.from(sp,v=>Math.abs(v-m0)).sort();s0=1.4826*dv[nb>>1]+1e-12}
+  let i1=0;for(let b=1;b<nb;b++)if(sp[b]>sp[i1])i1=b;
+  const half=P/2,w=Math.max(2,Math.round(0.08*half));let i2=-1,v2=-Infinity;
+  for(let d=-w;d<=w;d++){const b=((Math.round(i1+half+d)%nb)+nb)%nb;if(sp[b]>v2){v2=sp[b];i2=b}}
+  const z1=(sp[i1]-m0)/s0,z2=(v2-m0)/s0;let d2=i2-i1;if(d2<0)d2+=nb;
+  return {score:Math.min(z1,z2),z1,z2,phi:i1,d2:d2-half};
+}
+function acquire(p,bphs,rate){
+  rate=rate||1000;
+  const out=[];
+  for(const bph of bphs){
+    const P0=7200/bph*rate,step=0.7/p.length;let best=null;
+    const tryE=(e,f)=>{const P=P0*(1+e),r=foldScore(p,P,f);if(!best||r.score>best.score)best={...r,e,P,bph}};
+    for(let e=-0.009;e<=0.009;e+=4*step)tryE(e,true);
+    const e0=best.e;best=null;for(let e=e0-4*step;e<=e0+4*step;e+=step)tryE(e,false);
+    out.push(best);
+  }
+  out.sort((a,b)=>b.score-a.score);let top=out[0];
+  for(const r of out){const k=r.bph/out[0].bph;if(k>1.5&&Math.abs(k-Math.round(k))<1e-9&&r.score>=0.6*out[0].score&&r.bph>top.bph)top=r}
+  return top;
+}
+function corrAt(z,c,base){let s=0;for(let j=0;j<z.length;j++)s+=z[j]*c[base+j];return s}
+function zm(t){let mu=0;for(const v of t)mu+=v;mu/=t.length;const o=Float64Array.from(t,v=>v-mu);let n=0;for(const v of o)n+=v*v;return {z:o,norm:Math.sqrt(n)}}
+function track(c,fs,st,k0,dir,o){
+  const PRE=o.PRE,NS=o.NS,R0=Math.round(0.0015*fs),Rmax=Math.round(0.1*st.Pb),maxMiss=Math.ceil(2.5*fs/st.Pb),out=[];
+  let miss=0,k=k0;
+  for(;;){
+    const q=k&1,tp=st.tb[q]+(k-st.kb[q])*st.Pb;
+    if(tp-PRE-Rmax<0||tp-PRE+NS+Rmax>=c.length)break;
+    const R=Math.min(Rmax,R0+Math.round(miss*0.0005*fs)),T=st.tm[q],base=Math.round(tp)-PRE;
+    let bL=0,bv=-Infinity,cm=0,cp=0;const cs=[];
+    for(let L=-R;L<=R;L++){const v=corrAt(T.z,c,base+L);cs.push(v);if(v>bv){bv=v;bL=L}}
+    const ix=bL+R;let dl=0;if(ix>0&&ix<cs.length-1){const y0=cs[ix-1],y2=cs[ix+1],den=y0-2*bv+y2;if(den<0)dl=0.5*(y0-y2)/den}
+    const snr=bv/(st.g*T.norm);
+    if(snr>=o.thr){
+      const t=base+bL+dl+PRE,err=t-tp,dk=k-st.kb[q];
+      out.push({k,t,snr});if(dk)st.Pb+=0.12*err/dk;st.tb[q]=tp+0.5*err;st.kb[q]=k;
+      const s0=base+bL,acc=st.acc[q];for(let j=0;j<NS;j++)acc[j]=acc[j]*0.97+c[s0+j]*0.03;st.tm[q]=zm(acc);miss=0;
+    }else if(++miss>maxMiss)break;
+    k+=dir;
+  }
+  return out;
+}
+// whole pipeline on a window of band envelopes. o:{bph,thrAcq,thr}
+function engine(win,fs,o){
+  const len=win.len,P1=Math.max(1,Math.round(fs/1000)),fsP=fs/P1;
+  if(len<2.5*fs)return {state:'none',score:0};
+  const zs=win.z||win.bands.map(e=>robustZ(e,fs)),B2=zs.length;
+  const w0=zs.map(z=>{const v=[];for(let i=0;i<z.length;i+=7)v.push(z[i]);const f=Float64Array.from(v).sort();return Math.max(0.05,f[Math.floor(f.length*0.997)]-4)});
+  const comb=(w,from)=>{const n=Math.sqrt(w.reduce((a,b)=>a+b*b,0))||1,o2=new Float32Array(len-from);for(let b=0;b<zs.length;b++){if(!w[b])continue;const z=zs[b],wb=w[b]/n;for(let i=from;i<len;i++)o2[i-from]+=wb*z[i]}return o2};
+  const bphs=o.bph?[o.bph]:BPHS.slice(1,8);
+  const end=Math.min(len,o.end||len);let acq=null,Wa=0;
+  for(const sec of (o.final?[2,4,8,16,24]:[2,4,8,16])){
+    const from=end-Math.round(sec*fs);if(from<0)break;
+    // try the spikiness-weighted mix and every band on its own; keep the clearest rhythm
+    const srcs=[pool(comb(w0,from).subarray(0,end-from),P1),...zs.map(z=>pool(z.subarray(from,end),P1))];
+    let bestA=null,bi=0;srcs.forEach((p,i)=>{const a=acquire(p,bphs,fsP);if(!bestA||a.score>bestA.score){bestA=a;bi=i}});
+    if(bestA.score>=o.thrAcq){acq=bestA;Wa=end-from;break}
+    acq=acq&&acq.score>bestA.score?acq:{...bestA,fail:true};
+  }
+  if(!acq||acq.fail)return {state:'none',score:acq?acq.score:0};
+  const from=end-Wa,Pms=acq.P;
+  // band weights from per-band folding at the found period
+  const w=zs.map(z=>{const r=foldScore(pool(z.subarray(from,end),P1),Pms);return Math.max(0,(r.z1+r.z2)/2)});
+  const W=w.some(v=>v>0)?w:w0,c=comb(W,0);
+  const PRE=Math.round(0.02*fs),NS=2*PRE;
+  const t0=from+(acq.phi+0.5)*P1,Pb=Pms/2*P1;
+  const st={tb:[t0,t0+Pb+acq.d2*P1],kb:[0,1],Pb,acc:[new Float64Array(NS),new Float64Array(NS)],tm:[],g:1};
+  // initial templates: average around predicted beats inside the acquisition window
+  const cnt=[0,0];
+  for(let k=0;;k++){const q=k&1,t=st.tb[q]+(k-q)*Pb,b0=Math.round(t)-PRE;if(b0+NS>=end)break;if(b0<0)continue;for(let j=0;j<NS;j++)st.acc[q][j]+=c[b0+j];cnt[q]++}
+  if(!cnt[0]||!cnt[1])return {state:'none',score:acq.score};
+  for(let q=0;q<2;q++){for(let j=0;j<NS;j++)st.acc[q][j]/=cnt[q];st.tm[q]=zm(st.acc[q])}
+  // correlation noise level: template placed between beats
+  const nv=[];for(let k=0;k<400;k++){const q=k&1,t=st.tb[0]+(k+0.5)*Pb,b0=Math.round(t)-PRE+((k*37)%Math.max(1,Math.round(0.2*Pb)))-Math.round(0.1*Pb);if(b0<0||b0+NS>=len)continue;nv.push(Math.abs(corrAt(st.tm[q].z,c,b0))/st.tm[q].norm)}
+  if(nv.length>10){const f=Float64Array.from(nv).sort();st.g=1.4826*f[f.length>>1]}
+  const oo={PRE,NS,thr:o.thr};
+  const fwd=track(c,fs,{...st,tb:[...st.tb],kb:[...st.kb],acc:st.acc.map(a=>Float64Array.from(a)),tm:[...st.tm]},0,1,oo);
+  const bwd=fwd.length?track(c,fs,{...st,tb:[...st.tb],kb:[...st.kb],acc:st.acc.map(a=>Float64Array.from(a)),tm:[...st.tm]},-1,-1,oo):[];
+  const beats=bwd.reverse().concat(fwd);
+  const tk=beats.map(b=>{const a=Math.round(b.t);return {a:a+win.s0,s:c.slice(a-PRE,a-PRE+NS),snr:b.snr}}).filter(x=>x.s.length===NS);
+  return {state:'ok',score:acq.score,bph:acq.bph,weights:W,tk,PRE,NS,fs,Wa:Wa/fs};
+}
+
+// full measurement from the front end. o:{bph,avg,sens,final}
+function pipeline(fe,o){
+  const fs=fe.fs,sec=o.final?fe.m/fs:30,win=fe.zwindow(sec);if(!win||win.len<2*fs)return {state:'none',score:0};
+  const sens=o.sens||5,eo={bph:o.bph||0,thrAcq:7+(5-sens)*0.4,thr:3+(5-sens)*0.08};
+  let e=null;
+  if(o.final){for(let end=win.len;end>=2*fs;end-=Math.round(4*fs)){const t=engine(win,fs,{...eo,end});if(t.state==='ok'&&t.tk.length>=12){e=t;break}if(!e||t.score>e.score)e=t}}
+  else e=engine(win,fs,eo);
+  if(!e||e.state!=='ok')return {state:'none',score:e?e.score:0};
+  const T=3600/e.bph,last=e.tk.length?e.tk[e.tk.length-1].a:-1e12,age=(fe.m-last)/fs;
+  const base={bph:e.bph,score:e.score,weights:e.weights,freqs:fe.freqs};
+  if(!o.final&&age>Math.max(1,5*T))return {...base,state:'lost'};
+  // drop low-confidence detections, then start after the last gap longer than 1 s
+  const ms=Float64Array.from(e.tk.map(x=>x.snr)).sort(),cut=Math.max(eo.thr+0.3,0.35*ms[ms.length>>1]);
+  let tk=e.tk.filter(x=>x.snr>=cut);
+  if(!o.final){let g=0;for(let i=1;i<tk.length;i++)if(tk[i].a-tk[i-1].a>Math.max(1,6*T)*fs)g=i;tk=tk.slice(g)}
+  if(tk.length<12)return {...base,state:'lock'};
+  const r=analyze(tk,{sr:fs,D:1,PRE:e.PRE,bph:e.bph,ccMin:0.1,coarse:false,iters:2,align:true});
+  if(!r)return {...base,state:'lock'};
+  const tEnd=r.t[r.t.length-1],from=o.final?-1:tEnd-(o.avg||20);
+  const ok=Uint8Array.from(r.ok,(v,i)=>v&&r.t[i]>from?1:0),f=fit(r.t,r.n,ok,e.bph),fa=fit(r.t,r.n,r.ok,e.bph);
+  let cover=0;if(f){const rf=o.final?-1:tEnd-5;let u=0,lo=1e9,hi=-1e9;for(let i=0;i<r.n.length;i++)if(r.t[i]>rf){lo=Math.min(lo,r.n[i]);hi=Math.max(hi,r.n[i]);if(f.keep[i])u++}cover=hi>=lo?u/(hi-lo+1):0}
+  const good=f&&f.used>=10&&f.rateErr<3&&cover>=0.45&&f.beat<0.15*T*1000;
+  const ampOk=good&&f.used>=20&&cover>=0.6&&!(r.ltDiff>0.3);
+  return {...base,state:good?'ok':'lock',cover,f:good?{rate:f.rate,rateErr:f.rateErr,beat:f.beat,sigma:f.sigma,used:f.used}:null,lt:ampOk?r.lt:NaN,
+    t:r.t,n:r.n,keep:fa?Uint8Array.from(fa.keep,Number):r.ok,T:r.T,fs:r.fs,F:r.F.map(x=>({v:x.v,M:x.M,f1:x.f1,f3:x.f3}))};
+}
 </script>
 
 <script>
@@ -306,7 +484,7 @@ const S={bph:0,lift:52,sens:5,zoom:3,avg:20};
 try{Object.assign(S,JSON.parse(localStorage.getItem('tg2-set')||'{}'))}catch(e){}
 const save=()=>{try{localStorage.setItem('tg2-set',JSON.stringify(S))}catch(e){}};
 $('sBph').value=String(S.bph);$('sLift').value=S.lift;$('sSens').value=S.sens;$('sAvg').value=String(S.avg);$('sensV').textContent=S.sens;
-let det=null,ac=null,stream=null,node=null,running=false,timer=0,res=null,cur=null,lastBph=0,fileMode=false;
+let ac=null,stream=null,node=null,running=false,timer=0,res=null,cur=null,lastBph=0,fileMode=false;
 
 // dial
 {const g=[],cx=160,cy=160,R=128,P=(v,r)=>{const a=v/60*120*Math.PI/180;return [cx+r*Math.sin(a),cy-r*Math.cos(a)]};
@@ -355,33 +533,44 @@ function drawPrint(){
 }
 function draw(){drawTrace();drawPrint()}
 
-let guessCnt=0,guessPrev=0,state='idle';
-function compute(final){
-  const sr=det.sr,tk=det.ticks,end=det.n,win=final?tk:tk.filter(x=>x.a>end-60*sr);
-  let bph=S.bph||lastBph;
-  if(!S.bph){const g=guessBph((final?win:win.filter(x=>x.a>end-12*sr)).map(x=>x.a/sr));
-    if(!bph)bph=g;else if(g&&g!==bph){guessCnt=g===guessPrev?guessCnt+1:1;guessPrev=g;if(guessCnt>=4){bph=g;guessCnt=0}}else guessCnt=0}
-  if(!bph||!win.length){state=win.length?'lock':'quiet';stale();return 0}
-  if(bph!==lastBph)res=null;lastBph=bph;const T=3600/bph;if(!final)det.gap=Math.round(0.6*T*sr);
-  const segs=segments(win,sr,bph);
-  const sg=final?segs.reduce((x,y)=>y.length>=x.length?y:x):segs[segs.length-1];
-  const live=final||end-sg[sg.length-1].a<Math.max(0.8*sr,4*T*sr);
-  if(!live){state='lost';stale();return 0}
-  const r=sg.length>=12?analyze(sg,{sr,D:det.D,PRE:det.PRE,bph}):null;
-  if(!r){state='lock';stale();return 0}
-  const tEnd=r.t[r.t.length-1],from=final?-1:tEnd-S.avg;
-  const ok=Array.from(r.ok,(v,i)=>v&&r.t[i]>from?1:0),f=fit(r.t,r.n,ok,bph),fa=fit(r.t,r.n,r.ok,bph);
-  if(!f||f.used<10||f.rateErr>5){state='lock';stale();return 0}
-  res={...r,keep:fa?fa.keep:r.ok};state='ok';
-  show(f,ampOf(r.lt,bph,S.lift),bph);
-  return f.used;
+let state='idle',lockBph=0,noneRuns=0,busy=0,lastScore=0;
+const WSRC=document.getElementById('core').textContent+`
+let fe=null;
+onmessage=ev=>{const m=ev.data;
+  if(m.type==='init')fe=makeFE(m.sr,34);
+  else if(m.type==='audio'){if(fe)fe.push(m.buf)}
+  else if(m.type==='run'){let r;try{r=fe?pipeline(fe,m.o):{state:'none',score:0}}catch(e){r={state:'none',score:0}}r.secs=fe?fe.n/fe.sr:0;postMessage(r)}
+  else if(m.type==='file'){let r;try{const f=makeFE(m.sr,m.data.length/m.sr+1);for(let i=0;i<m.data.length;i+=8192)f.push(m.data.subarray(i,i+8192));r=pipeline(f,{...m.o,final:true})}catch(e){r={state:'none',score:0}}r.file=true;r.dur=m.data.length/m.sr;postMessage(r)}
+};`;
+let worker=null,feL=null;
+try{worker=new Worker(URL.createObjectURL(new Blob([WSRC],{type:'text/javascript'})));worker.onmessage=ev=>onResult(ev.data);worker.onerror=()=>{worker=null}}catch(e){worker=null}
+function post(m,tr){
+  if(worker){worker.postMessage(m,tr||[]);return}
+  if(m.type==='init')feL=makeFE(m.sr,34);
+  else if(m.type==='audio'){if(feL)feL.push(m.buf)}
+  else if(m.type==='run'){const r=feL?pipeline(feL,m.o):{state:'none',score:0};r.secs=feL?feL.n/feL.sr:0;setTimeout(()=>onResult(r),0)}
+  else if(m.type==='file'){const f=makeFE(m.sr,m.data.length/m.sr+1);for(let i=0;i<m.data.length;i+=8192)f.push(m.data.subarray(i,i+8192));const r=pipeline(f,{...m.o,final:true});r.file=true;r.dur=m.data.length/m.sr;setTimeout(()=>onResult(r),0)}
+}
+const opts=()=>({bph:S.bph||lockBph,avg:S.avg,sens:S.sens});
+function bandText(r){const w=r.weights,fq=r.freqs;if(!w||!fq)return '';const mx=Math.max(...w);if(!(mx>0))return '';
+  return '・頻段 '+fq.filter((f,i)=>w[i]>=0.5*mx).map(f=>f<2000?'寬頻':(f/1000).toFixed(f<10000?1:0)+'k').join('/')}
+function onResult(r){
+  busy=0;lastScore=r.score||0;meter();
+  if(r.file){fileDone(r);return}
+  if(!running)return;
+  if(r.state==='ok'){noneRuns=0;if(!S.bph)lockBph=r.bph;res=r;state='ok';show(r.f,ampOf(r.lt,r.bph,S.lift),r.bph);$('qual').textContent+=bandText(r)}
+  else{if(r.state==='none'&&lockBph&&!S.bph&&++noneRuns>=6){lockBph=0;noneRuns=0}
+    state=r.state==='lock'?'lock':(cur?'lost':'quiet');stale()}
+  const secs=Math.round(r.secs||0);
+  setStatus(state==='ok'?`測量中 ${secs} 秒`:state==='lock'?`${secs} 秒・正在鎖定節拍…`:`${secs} 秒・聽不到滴答聲，請把錶貼緊麥克風`);
+  draw();
 }
 function stale(){
   $('dialCard').classList.toggle('stale',!!cur);
-  $('qual').textContent=state==='lost'?(cur?'錶離開麥克風・顯示上次讀數':'聽不到滴答聲，請把錶貼緊麥克風'):(state==='lock'?(cur?'重新鎖定中・顯示上次讀數':'正在鎖定節拍…'):(running?'正在聆聽滴答聲…':'把錶貼近麥克風後開始量測'));
-  if(!cur){needle(NaN);$('rBph').textContent=lastBph?lastBph.toLocaleString('en-US'):'—'}
+  $('qual').textContent=state==='lost'?'錶離開麥克風或雜音太大・顯示上次讀數':(state==='lock'?(cur?'重新鎖定中・顯示上次讀數':'正在鎖定節拍…吵雜時需要多幾秒'):(running?'正在聆聽滴答聲…':'把錶貼近麥克風後開始量測'));
+  if(!cur){needle(NaN);const b=S.bph||lockBph;$('rBph').textContent=b?b.toLocaleString('en-US'):'—'}
 }
-function meter(){const s=det?det.snr:0;$('meter').style.width=Math.min(100,Math.max(0,Math.log10(Math.max(s,1))/1.6*100))+'%'}
+function meter(){$('meter').style.width=Math.min(100,Math.max(0,(lastScore-3)/25*100))+'%'}
 
 async function start(){
   if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){noMic();return}
@@ -389,15 +578,11 @@ async function start(){
     stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false,channelCount:1}});await ac.resume();
   }catch(e){if(ac){ac.close();ac=null}noMic(e);return}
   const src=ac.createMediaStreamSource(stream);node=ac.createScriptProcessor(4096,1,1);
-  det=makeDet(ac.sampleRate,S.sens);lastBph=S.bph;res=null;cur=null;state='idle';$('dialCard').classList.remove('stale');
-  node.onaudioprocess=ev=>{det.push(ev.inputBuffer.getChannelData(0));ev.outputBuffer.getChannelData(0).fill(0)};
+  post({type:'init',sr:ac.sampleRate});lockBph=0;noneRuns=0;busy=0;res=null;cur=null;state='idle';$('dialCard').classList.remove('stale');
+  node.onaudioprocess=ev=>{const d=ev.inputBuffer.getChannelData(0).slice();post({type:'audio',buf:d},[d.buffer]);ev.outputBuffer.getChannelData(0).fill(0)};
   const g=ac.createGain();g.gain.value=0;src.connect(node);node.connect(g);g.connect(ac.destination);
   running=true;$('btn').textContent='停止';$('btn').classList.add('stop');setStatus('聆聽中…');show(null,NaN,0);
-  timer=setInterval(update,700);draw();
-}
-function update(){
-  if(!det)return;compute(false);const secs=Math.round(det.n/det.sr);
-  setStatus(state==='ok'?`測量中 ${secs} 秒`:state==='lost'||state==='quiet'?`${secs} 秒・沒有訊號，請把錶貼回麥克風`:`${secs} 秒・正在鎖定節拍…`);meter();draw();
+  timer=setInterval(()=>{const now=Date.now();if(busy&&now-busy<6000)return;busy=now;post({type:'run',o:opts()})},1000);draw();
 }
 function stop(){
   running=false;clearInterval(timer);try{node&&node.disconnect()}catch(e){}
@@ -411,25 +596,27 @@ $('mLive').onclick=()=>setMode(true);$('mFile').onclick=()=>setMode(false);
 
 let fileData=null;
 function runFile(){
-  const {data,sr,name}=fileData,go=gap=>{const d=makeDet(sr,S.sens);if(gap)d.gap=gap;for(let i=0;i<data.length;i+=8192)d.push(data.subarray(i,i+8192));return d};
-  det=go(0);const bph=S.bph||guessBph(det.ticks.map(x=>x.a/sr));if(bph)det=go(Math.round(0.6*3600/bph*sr));
-  det.ticks=det.ticks.filter(x=>x.a>0.4*sr);lastBph=bph;cur=null;res=null;
-  const used=compute(true),dur=data.length/sr;if(!used){res=null;show(null,NaN,lastBph)}meter();draw();
-  setStatus(used>=12?`已分析「${name}」・${dur.toFixed(0)} 秒`:(det.ticks.length<10?'錄音裡聽不到清楚的滴答聲：調高靈敏度或重錄。':'節拍不規律：試試手動指定擺頻或調整靈敏度。'));
+  const {data,sr}=fileData,d=data.slice(0,Math.min(data.length,Math.round(180*sr)));cur=null;res=null;
+  setStatus('分析中…');post({type:'file',data:d,sr,o:{bph:S.bph,sens:S.sens,avg:S.avg}},[d.buffer]);
+}
+function fileDone(r){
+  if(r.state==='ok'){res=r;show(r.f,ampOf(r.lt,r.bph,S.lift),r.bph);$('qual').textContent+=bandText(r);setStatus(`已分析「${fileData.name}」・${r.dur.toFixed(0)} 秒`)}
+  else{res=null;show(null,NaN,r.bph||0);setStatus(r.state==='lock'?'有聽到節拍，但雜音太多無法得到可靠讀數：把錶貼緊麥克風或在較安靜處重錄。':'錄音裡找不到滴答聲：把錶貼緊麥克風重錄，或手動指定擺頻。')}
+  draw();
 }
 $('file').onchange=async ev=>{
   const f=ev.target.files[0];if(!f)return;setStatus('讀取中…');
   try{const buf=await f.arrayBuffer(),AC=window.AudioContext||window.webkitAudioContext,a=new AC();
     const au=await new Promise((ok,no)=>{const p=a.decodeAudioData(buf,ok,no);if(p&&p.then)p.then(ok,no)});a.close();
-    fileData={data:au.getChannelData(0),sr:au.sampleRate,name:f.name};setStatus('分析中…');setTimeout(runFile,30);
+    fileData={data:au.getChannelData(0),sr:au.sampleRate,name:f.name};runFile();
   }catch(e){setStatus('無法讀取這個音訊檔，請改用 m4a、wav 或 mp3。')}
   ev.target.value='';
 };
-const redo=()=>{if(running)update();else if(fileMode&&fileData)runFile()};
-$('sBph').onchange=e=>{S.bph=+e.target.value;save();redo()};
+const redo=()=>{if(!running&&fileMode&&fileData)runFile()};
+$('sBph').onchange=e=>{S.bph=+e.target.value;lockBph=0;save();redo()};
 $('sLift').onchange=e=>{const v=+e.target.value;if(v>=20&&v<=80){S.lift=v;save();redo()}};
-$('sSens').oninput=e=>{S.sens=+e.target.value;$('sensV').textContent=S.sens;if(det)det.setSens(S.sens);save()};
-$('sSens').onchange=()=>{if(!running&&fileMode&&fileData)runFile()};
+$('sSens').oninput=e=>{S.sens=+e.target.value;$('sensV').textContent=S.sens;save()};
+$('sSens').onchange=()=>redo();
 $('sAvg').onchange=e=>{S.avg=+e.target.value;save();redo()};
 const zb=[...document.querySelectorAll('#zoom button')];
 const setZ=z=>{S.zoom=z;zb.forEach(b=>b.setAttribute('aria-pressed',+b.dataset.z===z));save();drawTrace()};
